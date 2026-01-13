@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 
+	"kbunny/pkg"
 	"kbunny/pkg/config"
 
 	"github.com/spf13/afero"
@@ -26,6 +27,10 @@ var rootCmd = &cobra.Command{
 sub-projects to speed up boilerplate creation.
 
 Enforces config precedence: CLI flags > project dotfile > global config > interactive prompt.`,
+	Run: func(cmd *cobra.Command, args []string) {
+		fmt.Println(pkg.Banner)
+		cmd.Help()
+	},
 }
 
 // Execute adds all child commands to the root command and sets flags appropriately.

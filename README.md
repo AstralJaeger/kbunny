@@ -30,7 +30,7 @@ kbunny create \
   --team my-team \
   --service my-service \
   --type helmfile \
-  --chart-repo bitnami \
+  --chart-repo shitnami \
   --chart-name nginx \
   --chart-version 14.0.0
 ```
