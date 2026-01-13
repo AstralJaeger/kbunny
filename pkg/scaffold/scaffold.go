@@ -1,8 +1,10 @@
 package scaffold
 
 import (
+	"bytes"
 	"embed"
 	"fmt"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"text/template"
@@ -18,7 +20,7 @@ var templateFS embed.FS
 type Options struct {
 	Name          string
 	Root          string
-	Type          string // kustomize, helmfile, raw
+	Type          string // helm, raw
 	Namespace     string
 	Owner         string
 	Team          string
@@ -70,55 +72,24 @@ func (s *Scaffolder) Scaffold(opts Options) error {
 
 	// 1. Base
 	baseDir := filepath.Join(targetDir, "base")
-	switch opts.Type {
-	case "kustomize":
-		content, err := s.render("templates/kustomize/kustomization.yaml.tpl", data)
-		if err != nil {
-			return err
-		}
-		files[filepath.Join(baseDir, "kustomization.yaml")] = content
-	case "helmfile":
-		// kustomization wrapper
-		contentK, err := s.render("templates/helmfile/kustomization.yaml.tpl", data)
-		if err != nil {
-			return err
-		}
-		files[filepath.Join(baseDir, "kustomization.yaml")] = contentK
 
-		// helmfile
-		contentH, err := s.render("templates/helmfile/helmfile.yaml.tpl", data)
-		if err != nil {
-			return err
-		}
-		files[filepath.Join(baseDir, "helmfile.yaml")] = contentH
+	handlers := map[string]func(string, Options) (map[string]string, error){
+		"helm":     s.scaffoldHelm,
+		"helmfile": s.scaffoldHelm,
+		"raw":      s.scaffoldRaw,
+	}
 
-		// values
-		contentV, err := s.render("templates/helmfile/values.yaml.tpl", data)
-		if err != nil {
-			return err
-		}
-		files[filepath.Join(baseDir, "values.yaml")] = contentV
-	case "raw":
-		contentK, err := s.render("templates/raw/kustomization.yaml.tpl", data)
-		if err != nil {
-			return err
-		}
-		files[filepath.Join(baseDir, "kustomization.yaml")] = contentK
-
-		manifestsDir := filepath.Join(baseDir, "manifests")
-		contentR, err := s.render("templates/raw/README.md.tpl", data)
-		if err != nil {
-			return err
-		}
-		files[filepath.Join(manifestsDir, "README.md")] = contentR
-
-		contentD, err := s.render("templates/raw/deployment.yaml.tpl", data)
-		if err != nil {
-			return err
-		}
-		files[filepath.Join(manifestsDir, "deployment.yaml")] = contentD
-	default:
+	handler, ok := handlers[opts.Type]
+	if !ok {
 		return fmt.Errorf("unknown type: %s", opts.Type)
+	}
+
+	baseFiles, err := handler(baseDir, data)
+	if err != nil {
+		return err
+	}
+	for k, v := range baseFiles {
+		files[k] = v
 	}
 
 	// 2. Component Namespace
@@ -194,4 +165,129 @@ func (s *Scaffolder) exists(path string) (bool, error) {
 		return false, err
 	}
 	return exists, nil
+}
+
+func (s *Scaffolder) scaffoldHelm(baseDir string, data Options) (map[string]string, error) {
+	files := make(map[string]string)
+
+	// kustomization wrapper
+	contentK, err := s.render("templates/helmfile/kustomization.yaml.tpl", data)
+	if err != nil {
+		return nil, err
+	}
+	files[filepath.Join(baseDir, "kustomization.yaml")] = contentK
+
+	// helmfile
+	contentH, err := s.render("templates/helmfile/helmfile.yaml.tpl", data)
+	if err != nil {
+		return nil, err
+	}
+	files[filepath.Join(baseDir, "helmfile.yaml")] = contentH
+
+	// values
+	var contentV string
+	if data.ChartName != "" {
+		fmt.Printf("Fetching default values for %s...\n", data.ChartName)
+		vals, err := s.fetchHelmValues(data)
+		if err != nil {
+			return nil, fmt.Errorf("failed to fetch helm values: %w", err)
+		}
+		contentV = vals
+	} else {
+		// fallback to empty template if no chart specified
+		c, err := s.render("templates/helmfile/values.yaml.tpl", data)
+		if err != nil {
+			return nil, err
+		}
+		contentV = c
+	}
+	files[filepath.Join(baseDir, "values.yaml")] = contentV
+
+	// Rendered Manifests (optional but requested)
+	if data.ChartName != "" && data.ChartVersion != "" {
+		if data.ChartRepoURL != "" {
+			fmt.Printf("Rendering helm manifests from %s/%s...\n", data.ChartRepoURL, data.ChartName)
+		} else {
+			fmt.Printf("Rendering helm manifests from %s...\n", data.ChartName)
+		}
+
+		manifests, err := s.renderHelmManifests(data)
+		if err != nil {
+			return nil, fmt.Errorf("failed to render helm manifests: %w", err)
+		}
+		files[filepath.Join(baseDir, "manifests", "rendered.manifests.yaml")] = manifests
+	}
+
+	return files, nil
+}
+
+func (s *Scaffolder) fetchHelmValues(opts Options) (string, error) {
+	// helm show values [CHART] [flags]
+	args := []string{"show", "values", opts.ChartName}
+	if opts.ChartVersion != "" {
+		args = append(args, "--version", opts.ChartVersion)
+	}
+	if opts.ChartRepoURL != "" {
+		args = append(args, "--repo", opts.ChartRepoURL)
+	}
+
+	cmd := exec.Command("helm", args...)
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("helm show values failed: %s", stderr.String())
+	}
+	return stdout.String(), nil
+}
+
+func (s *Scaffolder) renderHelmManifests(opts Options) (string, error) {
+	// helm template [RELEASE] [CHART] [flags]
+	// Using Service name as Release name
+	args := []string{"template", opts.Service, opts.ChartName, "--version", opts.ChartVersion}
+	if opts.ChartRepoURL != "" {
+		args = append(args, "--repo", opts.ChartRepoURL)
+	}
+	if opts.Namespace != "" {
+		args = append(args, "--namespace", opts.Namespace)
+	}
+	args = append(args, "--include-crds")
+
+	cmd := exec.Command("helm", args...)
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("helm template failed: %s", stderr.String())
+	}
+	return stdout.String(), nil
+}
+
+func (s *Scaffolder) scaffoldRaw(baseDir string, data Options) (map[string]string, error) {
+	files := make(map[string]string)
+
+	contentK, err := s.render("templates/raw/kustomization.yaml.tpl", data)
+	if err != nil {
+		return nil, err
+	}
+	files[filepath.Join(baseDir, "kustomization.yaml")] = contentK
+
+	manifestsDir := filepath.Join(baseDir, "manifests")
+	contentR, err := s.render("templates/raw/README.md.tpl", data)
+	if err != nil {
+		return nil, err
+	}
+	files[filepath.Join(manifestsDir, "README.md")] = contentR
+
+	contentD, err := s.render("templates/raw/deployment.yaml.tpl", data)
+	if err != nil {
+		return nil, err
+	}
+	files[filepath.Join(manifestsDir, "deployment.yaml")] = contentD
+
+	return files, nil
 }

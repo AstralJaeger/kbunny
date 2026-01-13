@@ -1,10 +1,11 @@
+---
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
-# Note: This Kustomize file accompanies the Helmfile.
-# It applies labels to any resources generated or allows for additional patching.
+resources:
+- ./manifests/rendered.manifests.yaml
 
-commonLabels:
+labels:
   {{ index .LabelKeys "owner" }}: {{ .Owner }}
   {{ index .LabelKeys "team" }}: {{ .Team }}
   {{ index .LabelKeys "service" }}: {{ .Service }}

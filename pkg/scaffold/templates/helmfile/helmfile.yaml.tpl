@@ -1,3 +1,4 @@
+---
 repositories:
   - name: {{ .ChartRepoName }}
     url: {{ .ChartRepoURL }}

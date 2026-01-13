@@ -1,3 +1,4 @@
+---
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
@@ -8,4 +9,4 @@ commonLabels:
   {{ index .LabelKeys "tier" }}: "{{ .Tier }}"
 
 resources:
-  - manifests
+  - manifests/deployment.yaml

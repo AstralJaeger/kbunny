@@ -8,9 +8,9 @@ import (
 )
 
 var (
-	Version   = "dev"
-	Commit    = "none"
-	Date      = "unknown"
+	Version = "dev"
+	Commit  = "none"
+	Date    = "unknown"
 )
 
 var versionCmd = &cobra.Command{
