@@ -13,19 +13,16 @@ const (
 	ProjectConfigFile = ".kbunny.yaml"
 )
 
-type LabelConfig struct {
-	Owner   string `mapstructure:"owner" yaml:"owner"`
-	Team    string `mapstructure:"team" yaml:"team"`
-	Service string `mapstructure:"service" yaml:"service"`
-	Tier    string `mapstructure:"tier" yaml:"tier"`
+type LabelDefinition struct {
+	Name         string `mapstructure:"name" yaml:"name"`
+	Key          string `mapstructure:"key" yaml:"key"`
+	DefaultValue string `mapstructure:"defaultValue" yaml:"defaultValue"`
 }
 
 type Config struct {
-	Owner       string      `mapstructure:"owner" yaml:"owner"`
-	Team        string      `mapstructure:"team" yaml:"team"`
-	OverlaySets []string    `mapstructure:"overlaySets" yaml:"overlaySets"`
-	DefaultRoot string      `mapstructure:"defaultRoot" yaml:"defaultRoot"`
-	Labels      LabelConfig `mapstructure:"labels" yaml:"labels"`
+	OverlaySets []string          `mapstructure:"overlaySets" yaml:"overlaySets"`
+	DefaultRoot string            `mapstructure:"defaultRoot" yaml:"defaultRoot"`
+	Labels      []LabelDefinition `mapstructure:"labels" yaml:"labels"`
 }
 
 // InitConfig reads in config file and ENV variables if set.
@@ -37,10 +34,13 @@ func InitConfig() {
 	viper.SetDefault("type", "kustomize")
 
 	// Set default label keys
-	viper.SetDefault("labels.owner", "organization.example.com/owner")
-	viper.SetDefault("labels.team", "organization.example.com/team")
-	viper.SetDefault("labels.service", "runtime.example.com/service")
-	viper.SetDefault("labels.tier", "runtime.example.com/tier")
+	defaultLabels := []LabelDefinition{
+		{Name: "owner", Key: "organization.example.com/owner"},
+		{Name: "team", Key: "organization.example.com/team"},
+		{Name: "service", Key: "runtime.example.com/service"},
+		{Name: "tier", Key: "runtime.example.com/tier"},
+	}
+	viper.SetDefault("labels", defaultLabels)
 
 	// 2. Setup Env
 	viper.SetEnvPrefix("KHELPER")

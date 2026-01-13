@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"kbunny/pkg/config"
+
 	"github.com/spf13/afero"
 )
 
@@ -14,18 +16,20 @@ func TestScaffoldKustomize(t *testing.T) {
 	opts := Options{
 		Name:      "test-app",
 		Root:      "root",
-		Type:      "kustomize",
-		Owner:     "valid-owner",
-		Team:      "valid-team",
-		Service:   "test-svc",
-		Tier:      "1",
+		Type:      "raw",
 		Overlays:  []string{"dev", "prod"},
 		Namespace: "test-ns",
-		LabelKeys: map[string]string{
-			"owner":   "custom.org/owner",
-			"team":    "custom.org/team",
-			"service": "custom.org/service",
-			"tier":    "custom.org/tier",
+		Labels: []config.LabelDefinition{
+			{Name: "owner", Key: "custom.org/owner"},
+			{Name: "team", Key: "custom.org/team"},
+			{Name: "service", Key: "custom.org/service"},
+			{Name: "tier", Key: "custom.org/tier"},
+		},
+		LabelValues: map[string]string{
+			"owner":   "valid-owner",
+			"team":    "valid-team",
+			"service": "test-svc",
+			"tier":    "1",
 		},
 	}
 
@@ -42,7 +46,8 @@ func TestScaffoldKustomize(t *testing.T) {
 	// Verify content
 	content, _ := afero.ReadFile(fs, "root/test-app/base/kustomization.yaml")
 	strContent := string(content)
-	if !strings.Contains(strContent, "custom.org/owner: valid-owner") {
+	// Expect quotes now
+	if !strings.Contains(strContent, "custom.org/owner: \"valid-owner\"") {
 		t.Errorf("kustomization.yaml missing owner label. Got:\n%s", strContent)
 	}
 }
@@ -55,18 +60,20 @@ func TestScaffoldHelmfile(t *testing.T) {
 		Name:          "helm-app",
 		Root:          "root",
 		Type:          "helmfile",
-		Owner:         "check",
-		Team:          "team",
-		Service:       "svc",
-		Tier:          "2",
 		ChartRepoName: "bitnami",
 		ChartName:     "nginx",
 		ChartVersion:  "1.0.0",
-		LabelKeys: map[string]string{
-			"owner":   "custom.org/owner",
-			"team":    "custom.org/team",
-			"service": "custom.org/service",
-			"tier":    "custom.org/tier",
+		Labels: []config.LabelDefinition{
+			{Name: "owner", Key: "custom.org/owner"},
+			{Name: "team", Key: "custom.org/team"},
+			{Name: "service", Key: "custom.org/service"},
+			{Name: "tier", Key: "custom.org/tier"},
+		},
+		LabelValues: map[string]string{
+			"owner":   "check",
+			"team":    "team",
+			"service": "svc",
+			"tier":    "2",
 		},
 	}
 

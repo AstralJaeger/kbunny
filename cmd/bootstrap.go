@@ -42,15 +42,13 @@ var bootstrapCmd = &cobra.Command{
 		}
 
 		cfg := config.Config{
-			Owner:       bsOwner,
-			Team:        bsTeam,
 			OverlaySets: overlaySets,
 			DefaultRoot: bsRoot,
-			Labels: config.LabelConfig{
-				Owner:   "organization.example.com/owner",
-				Team:    "organization.example.com/team",
-				Service: "runtime.example.com/service",
-				Tier:    "runtime.example.com/tier",
+			Labels: []config.LabelDefinition{
+				{Name: "owner", Key: "organization.example.com/owner", DefaultValue: bsOwner},
+				{Name: "team", Key: "organization.example.com/team", DefaultValue: bsTeam},
+				{Name: "service", Key: "runtime.example.com/service"},
+				{Name: "tier", Key: "runtime.example.com/tier"},
 			},
 		}
 		if cfg.DefaultRoot == "" {

@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
+	"kbunny/pkg/config"
 	"kbunny/pkg/scaffold"
-	"kbunny/pkg/validator"
 
 	"github.com/AlecAivazis/survey/v2"
 	"github.com/spf13/cobra"
@@ -17,10 +17,6 @@ var (
 	createRoot         string
 	createType         string
 	createNamespace    string
-	createOwner        string
-	createTeam         string
-	createService      string
-	createTier         string
 	createChartRepo    string
 	createChartRepoURL string
 	createChartName    string
@@ -50,8 +46,6 @@ var createCmd = &cobra.Command{
 		}
 
 		root := resolve("root", "defaultRoot", createRoot)
-		owner := resolve("owner", "owner", createOwner)
-		team := resolve("team", "team", createTeam)
 
 		pType := createType
 		if !cmd.Flags().Changed("type") {
@@ -106,19 +100,10 @@ var createCmd = &cobra.Command{
 
 			// Step 2: Ask the rest
 			// Default Service to Name
-			defService := createService
-			if defService == "" {
-				defService = createName
-			}
-
 			answers := struct {
 				Root      string
 				Type      string
 				Namespace string
-				Owner     string
-				Team      string
-				Service   string
-				Tier      string
 				Overlays  []string
 			}{}
 
@@ -148,28 +133,6 @@ var createCmd = &cobra.Command{
 					Prompt: &survey.Input{Message: "Namespace:", Default: createNamespace},
 				},
 				{
-					Name:     "owner",
-					Prompt:   &survey.Input{Message: "Owner Slug:", Default: owner},
-					Validate: survey.Required,
-				},
-				{
-					Name:     "team",
-					Prompt:   &survey.Input{Message: "Team Name:", Default: team},
-					Validate: survey.Required,
-				},
-				{
-					Name:   "service",
-					Prompt: &survey.Input{Message: "Service Name:", Default: defService},
-				},
-				{
-					Name: "tier",
-					Prompt: &survey.Select{
-						Message: "Tier:",
-						Options: []string{"0", "1", "2"},
-						Default: createTier,
-					},
-				},
-				{
 					Name: "overlays",
 					Prompt: &survey.MultiSelect{
 						Message: "Overlays:",
@@ -187,12 +150,6 @@ var createCmd = &cobra.Command{
 			root = answers.Root
 			pType = answers.Type
 			createNamespace = answers.Namespace
-			owner = answers.Owner
-			team = answers.Team
-			createService = answers.Service
-			createTier = answers.Tier
-			overlays = answers.Overlays
-
 			// Helm specific questions
 			if pType == "helm" || pType == "helmfile" {
 				hAnswers := struct {
@@ -250,31 +207,55 @@ var createCmd = &cobra.Command{
 		if createName == "" {
 			return fmt.Errorf("--name is required")
 		}
-		if err := validator.ValidateRequired("owner", owner); err != nil {
-			return err
-		}
-		if err := validator.ValidateRequired("team", team); err != nil {
-			return err
-		}
-		if err := validator.ValidateRequired("service", createService); err != nil {
-			return err
-		}
 
 		// Parse extra labels
-		extraLabels := make(map[string]string)
+		cliLabelValues := make(map[string]string)
 		for _, l := range createExtraLabels {
 			parts := strings.SplitN(l, "=", 2)
 			if len(parts) == 2 {
-				extraLabels[parts[0]] = parts[1]
+				cliLabelValues[parts[0]] = parts[1]
 			}
 		}
 
 		// Load configured label keys
-		labelKeys := map[string]string{
-			"owner":   viper.GetString("labels.owner"),
-			"team":    viper.GetString("labels.team"),
-			"service": viper.GetString("labels.service"),
-			"tier":    viper.GetString("labels.tier"),
+		var labels []config.LabelDefinition
+		if err := viper.UnmarshalKey("labels", &labels); err != nil {
+			return fmt.Errorf("failed to load labels config: %w", err)
+		}
+
+		labelValues := make(map[string]string)
+		configuredLabelNames := make(map[string]bool)
+
+		for _, l := range labels {
+			configuredLabelNames[l.Name] = true
+			val := l.DefaultValue
+
+			// Dynamic default for service
+			if l.Name == "service" && val == "" {
+				val = createName
+			}
+
+			// CLI override
+			if v, ok := cliLabelValues[l.Name]; ok {
+				val = v
+			}
+
+			// Interactive prompt
+			if createInteractive {
+				p := &survey.Input{Message: fmt.Sprintf("Label %s:", l.Name), Default: val}
+				if err := survey.AskOne(p, &val); err != nil {
+					return err
+				}
+			}
+			labelValues[l.Name] = val
+		}
+
+		// Add extra labels from CLI that are not in config
+		extraLabels := make(map[string]string)
+		for k, v := range cliLabelValues {
+			if !configuredLabelNames[k] {
+				extraLabels[k] = v
+			}
 		}
 
 		opts := scaffold.Options{
@@ -282,17 +263,14 @@ var createCmd = &cobra.Command{
 			Root:          root,
 			Type:          pType,
 			Namespace:     createNamespace,
-			Owner:         owner,
-			Team:          team,
-			Service:       createService,
-			Tier:          createTier,
 			Overlays:      overlays,
 			ChartRepoName: createChartRepo,
 			ChartRepoURL:  createChartRepoURL,
 			ChartName:     createChartName,
 			ChartVersion:  createChartVer,
 			ExtraLabels:   extraLabels,
-			LabelKeys:     labelKeys,
+			Labels:        labels,
+			LabelValues:   labelValues,
 			Force:         createForce,
 			DryRun:        createDryRun,
 		}
@@ -309,10 +287,6 @@ func init() {
 	createCmd.Flags().StringVar(&createRoot, "root", "raw/custom/cluster-bootstrap", "Root directory")
 	createCmd.Flags().StringVar(&createType, "type", "raw", "Type: helm, raw")
 	createCmd.Flags().StringVar(&createNamespace, "namespace", "default", "Target namespace")
-	createCmd.Flags().StringVar(&createOwner, "owner", "", "Owner slug")
-	createCmd.Flags().StringVar(&createTeam, "team", "", "Team name")
-	createCmd.Flags().StringVar(&createService, "service", "", "Service name")
-	createCmd.Flags().StringVar(&createTier, "tier", "2", "Tier: 0, 1, 2")
 
 	createCmd.Flags().StringVar(&createChartRepo, "chart-repo", "", "Helm chart repo name")
 	createCmd.Flags().StringVar(&createChartRepoURL, "chart-repo-url", "", "Helm chart repo URL")

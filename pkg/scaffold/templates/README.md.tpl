@@ -11,10 +11,9 @@ This project was scaffolded by `kbunny`.
 ## Labels
 
 Common labels applied:
-- Owner ({{ index .LabelKeys "owner" }}): {{ .Owner }}
-- Team ({{ index .LabelKeys "team" }}): {{ .Team }}
-- Service ({{ index .LabelKeys "service" }}): {{ .Service }}
-- Tier ({{ index .LabelKeys "service" }}): {{ .Tier }}
+{{- range .Labels }}
+- {{ .Name }} ({{ .Key }}): {{ index $.LabelValues .Name }}
+{{- end }}
 
 ## Usage
 

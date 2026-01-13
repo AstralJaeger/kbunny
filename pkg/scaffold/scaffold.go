@@ -9,7 +9,7 @@ import (
 	"strings"
 	"text/template"
 
-	"kbunny/pkg/validator"
+	"kbunny/pkg/config"
 
 	"github.com/spf13/afero"
 )
@@ -22,17 +22,14 @@ type Options struct {
 	Root          string
 	Type          string // helm, raw
 	Namespace     string
-	Owner         string
-	Team          string
-	Service       string
-	Tier          string
 	Overlays      []string
 	ChartRepoName string
 	ChartRepoURL  string
 	ChartName     string
 	ChartVersion  string
-	ExtraLabels   map[string]string
-	LabelKeys     map[string]string // Configurable label keys
+	ExtraLabels   map[string]string // Deprecated: Use Labels and LabelValues
+	Labels        []config.LabelDefinition
+	LabelValues   map[string]string
 	Force         bool
 	DryRun        bool
 }
@@ -47,13 +44,6 @@ func New(fs afero.Fs) *Scaffolder {
 
 func (s *Scaffolder) Scaffold(opts Options) error {
 	// Validate
-	if err := validator.ValidateSlug(opts.Owner); err != nil {
-		return err
-	}
-	if err := validator.ValidateTier(opts.Tier); err != nil {
-		return err
-	}
-
 	targetDir := filepath.Join(opts.Root, opts.Name)
 	exists, err := s.exists(targetDir)
 	if err != nil {
@@ -245,8 +235,13 @@ func (s *Scaffolder) fetchHelmValues(opts Options) (string, error) {
 
 func (s *Scaffolder) renderHelmManifests(opts Options) (string, error) {
 	// helm template [RELEASE] [CHART] [flags]
-	// Using Service name as Release name
-	args := []string{"template", opts.Service, opts.ChartName, "--version", opts.ChartVersion}
+	// Using mapped service label or Name as Release name
+	releaseName := opts.Name
+	if val, ok := opts.LabelValues["service"]; ok && val != "" {
+		releaseName = val
+	}
+
+	args := []string{"template", releaseName, opts.ChartName, "--version", opts.ChartVersion}
 	if opts.ChartRepoURL != "" {
 		args = append(args, "--repo", opts.ChartRepoURL)
 	}

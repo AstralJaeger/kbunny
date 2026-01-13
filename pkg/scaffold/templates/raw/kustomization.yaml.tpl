@@ -5,10 +5,12 @@ kind: Kustomization
 labels:
 - includeTemplates: true
   pairs:
-    {{ index .LabelKeys "owner" }}: {{ .Owner }}
-    {{ index .LabelKeys "team" }}: {{ .Team }}
-    {{ index .LabelKeys "service" }}: {{ .Service }}
-    {{ index .LabelKeys "tier" }}: "{{ .Tier }}"
+    {{- range .Labels }}
+    {{ .Key }}: "{{ index $.LabelValues .Name }}"
+    {{- end }}
+    {{- range $k, $v := .ExtraLabels }}
+    {{ $k }}: "{{ $v }}"
+    {{- end }}
 
 resources:
   - manifests/deployment.yaml
