@@ -17,13 +17,24 @@ var (
 	bsOverlaySet string
 	bsRoot       string
 	bsYes        bool
+	bsLocal      bool
 )
 
 var bootstrapCmd = &cobra.Command{
 	Use:   "bootstrap",
 	Short: "Create a global config file",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		path, err := config.GetGlobalConfigPath()
+		var path string
+		var err error
+
+		if bsLocal {
+			// Project local config
+			path, err = filepath.Abs(config.ProjectConfigFile)
+		} else {
+			// Global config
+			path, err = config.GetGlobalConfigPath()
+		}
+
 		if err != nil {
 			return err
 		}
@@ -79,4 +90,5 @@ func init() {
 	bootstrapCmd.Flags().StringVar(&bsOverlaySet, "overlay-set", "all", "Default overlay set")
 	bootstrapCmd.Flags().StringVar(&bsRoot, "default-root", "", "Default root directory")
 	bootstrapCmd.Flags().BoolVar(&bsYes, "yes", false, "Overwrite existing")
+	bootstrapCmd.Flags().BoolVar(&bsLocal, "local", false, "Create project local config (.kbunny)")
 }

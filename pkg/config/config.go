@@ -10,7 +10,7 @@ import (
 const (
 	GlobalConfigName  = "config.yaml"
 	GlobalConfigDir   = "kbunny"
-	ProjectConfigFile = ".kbunny.yaml"
+	ProjectConfigFile = ".kbunny"
 )
 
 type LabelDefinition struct {
@@ -67,6 +67,7 @@ func InitConfig() {
 	projectConfig := filepath.Join(".", ProjectConfigFile)
 	if _, err := os.Stat(projectConfig); err == nil {
 		viper.SetConfigFile(projectConfig)
+		viper.SetConfigType("yaml")
 		_ = viper.MergeInConfig()
 	}
 }
