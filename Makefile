@@ -17,3 +17,8 @@ lint:
 
 clean:
 	rm -rf bin/
+
+install: build
+	mkdir -p ~/.local/bin
+	cp bin/kbunny ~/.local/bin/kbunny
+	chmod +x ~/.local/bin/kbunny

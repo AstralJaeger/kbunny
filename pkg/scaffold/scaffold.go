@@ -1,10 +1,8 @@
 package scaffold
 
 import (
-	"bytes"
 	"embed"
 	"fmt"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"text/template"
@@ -20,7 +18,7 @@ var templateFS embed.FS
 type Options struct {
 	Name          string
 	Root          string
-	Type          string // helm, raw
+	Type          string // manifests, helm, helm-oci
 	Namespace     string
 	Overlays      []string
 	ChartRepoName string
@@ -32,17 +30,44 @@ type Options struct {
 	LabelValues   map[string]string
 	Force         bool
 	DryRun        bool
+	IsOCI         bool // true when chart type is helm-oci
 }
 
 type Scaffolder struct {
-	fs afero.Fs
+	fs   afero.Fs
+	helm HelmRunner
 }
 
 func New(fs afero.Fs) *Scaffolder {
-	return &Scaffolder{fs: fs}
+	return &Scaffolder{fs: fs, helm: &execHelmRunner{}}
+}
+
+// SetHelmRunner overrides the default helm runner. Primarily used in tests.
+func (s *Scaffolder) SetHelmRunner(r HelmRunner) {
+	s.helm = r
 }
 
 func (s *Scaffolder) Scaffold(opts Options) error {
+	typeName := opts.Type
+	if typeName == "" {
+		defaultType, err := DefaultHandlerType()
+		if err != nil {
+			return err
+		}
+		typeName = defaultType
+	}
+
+	canonicalType, err := ResolveHandlerType(typeName)
+	if err != nil {
+		return err
+	}
+	opts.Type = canonicalType
+
+	handler, err := GetHandler(canonicalType)
+	if err != nil {
+		return err
+	}
+
 	// Validate
 	targetDir := filepath.Join(opts.Root, opts.Name)
 	exists, err := s.exists(targetDir)
@@ -63,18 +88,7 @@ func (s *Scaffolder) Scaffold(opts Options) error {
 	// 1. Base
 	baseDir := filepath.Join(targetDir, "base")
 
-	handlers := map[string]func(string, Options) (map[string]string, error){
-		"helm":     s.scaffoldHelm,
-		"helmfile": s.scaffoldHelm,
-		"raw":      s.scaffoldRaw,
-	}
-
-	handler, ok := handlers[opts.Type]
-	if !ok {
-		return fmt.Errorf("unknown type: %s", opts.Type)
-	}
-
-	baseFiles, err := handler(baseDir, data)
+	baseFiles, err := handler.Scaffold(s, baseDir, data)
 	if err != nil {
 		return err
 	}
@@ -157,80 +171,35 @@ func (s *Scaffolder) exists(path string) (bool, error) {
 	return exists, nil
 }
 
-func (s *Scaffolder) scaffoldHelm(baseDir string, data Options) (map[string]string, error) {
-	files := make(map[string]string)
-
-	// kustomization wrapper
-	contentK, err := s.render("templates/helmfile/kustomization.yaml.tpl", data)
-	if err != nil {
-		return nil, err
-	}
-	files[filepath.Join(baseDir, "kustomization.yaml")] = contentK
-
-	// helmfile
-	contentH, err := s.render("templates/helmfile/helmfile.yaml.tpl", data)
-	if err != nil {
-		return nil, err
-	}
-	files[filepath.Join(baseDir, "helmfile.yaml")] = contentH
-
-	// values
-	var contentV string
-	if data.ChartName != "" {
-		fmt.Printf("Fetching default values for %s...\n", data.ChartName)
-		vals, err := s.fetchHelmValues(data)
-		if err != nil {
-			return nil, fmt.Errorf("failed to fetch helm values: %w", err)
-		}
-		contentV = vals
-	} else {
-		// fallback to empty template if no chart specified
-		c, err := s.render("templates/helmfile/values.yaml.tpl", data)
-		if err != nil {
-			return nil, err
-		}
-		contentV = c
-	}
-	files[filepath.Join(baseDir, "values.yaml")] = contentV
-
-	// Rendered Manifests (optional but requested)
-	if data.ChartName != "" && data.ChartVersion != "" {
-		if data.ChartRepoURL != "" {
-			fmt.Printf("Rendering helm manifests from %s/%s...\n", data.ChartRepoURL, data.ChartName)
-		} else {
-			fmt.Printf("Rendering helm manifests from %s...\n", data.ChartName)
-		}
-
-		manifests, err := s.renderHelmManifests(data)
-		if err != nil {
-			return nil, fmt.Errorf("failed to render helm manifests: %w", err)
-		}
-		files[filepath.Join(baseDir, "manifests", "rendered.manifests.yaml")] = manifests
-	}
-
-	return files, nil
-}
-
 func (s *Scaffolder) fetchHelmValues(opts Options) (string, error) {
-	// helm show values [CHART] [flags]
-	args := []string{"show", "values", opts.ChartName}
-	if opts.ChartVersion != "" {
-		args = append(args, "--version", opts.ChartVersion)
-	}
-	if opts.ChartRepoURL != "" {
-		args = append(args, "--repo", opts.ChartRepoURL)
+	if s.helm == nil {
+		s.helm = &execHelmRunner{}
 	}
 
-	cmd := exec.Command("helm", args...)
-	var stdout bytes.Buffer
-	var stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
+	isOCI := opts.IsOCI
 
-	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("helm show values failed: %s", stderr.String())
+	args := []string{"show", "values"}
+	if isOCI {
+		args = append(args, opts.ChartName)
+		// OCI charts: no repo flag
+		if opts.ChartVersion != "" {
+			args = append(args, "--version", opts.ChartVersion)
+		}
+	} else {
+		args = append(args, opts.ChartName)
+		if opts.ChartVersion != "" {
+			args = append(args, "--version", opts.ChartVersion)
+		}
+		if opts.ChartRepoURL != "" {
+			args = append(args, "--repo", opts.ChartRepoURL)
+		}
 	}
-	return stdout.String(), nil
+
+	stdout, stderr, err := s.helm.Run(args...)
+	if err != nil {
+		return "", fmt.Errorf("helm show values failed: %s", stderr)
+	}
+	return stdout, nil
 }
 
 func (s *Scaffolder) renderHelmManifests(opts Options) (string, error) {
@@ -241,8 +210,17 @@ func (s *Scaffolder) renderHelmManifests(opts Options) (string, error) {
 		releaseName = val
 	}
 
-	args := []string{"template", releaseName, opts.ChartName, "--version", opts.ChartVersion}
-	if opts.ChartRepoURL != "" {
+	if s.helm == nil {
+		s.helm = &execHelmRunner{}
+	}
+
+	isOCI := opts.IsOCI
+
+	args := []string{"template", releaseName, opts.ChartName}
+	if opts.ChartVersion != "" {
+		args = append(args, "--version", opts.ChartVersion)
+	}
+	if !isOCI && opts.ChartRepoURL != "" {
 		args = append(args, "--repo", opts.ChartRepoURL)
 	}
 	if opts.Namespace != "" {
@@ -250,39 +228,9 @@ func (s *Scaffolder) renderHelmManifests(opts Options) (string, error) {
 	}
 	args = append(args, "--include-crds")
 
-	cmd := exec.Command("helm", args...)
-	var stdout bytes.Buffer
-	var stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-
-	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("helm template failed: %s", stderr.String())
-	}
-	return stdout.String(), nil
-}
-
-func (s *Scaffolder) scaffoldRaw(baseDir string, data Options) (map[string]string, error) {
-	files := make(map[string]string)
-
-	contentK, err := s.render("templates/raw/kustomization.yaml.tpl", data)
+	stdout, stderr, err := s.helm.Run(args...)
 	if err != nil {
-		return nil, err
+		return "", fmt.Errorf("helm template failed: %s", stderr)
 	}
-	files[filepath.Join(baseDir, "kustomization.yaml")] = contentK
-
-	manifestsDir := filepath.Join(baseDir, "manifests")
-	contentR, err := s.render("templates/raw/README.md.tpl", data)
-	if err != nil {
-		return nil, err
-	}
-	files[filepath.Join(manifestsDir, "README.md")] = contentR
-
-	contentD, err := s.render("templates/raw/deployment.yaml.tpl", data)
-	if err != nil {
-		return nil, err
-	}
-	files[filepath.Join(manifestsDir, "deployment.yaml")] = contentD
-
-	return files, nil
+	return stdout, nil
 }

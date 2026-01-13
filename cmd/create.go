@@ -47,10 +47,44 @@ var createCmd = &cobra.Command{
 
 		root := resolve("root", "defaultRoot", createRoot)
 
-		pType := createType
-		if !cmd.Flags().Changed("type") {
-			if viper.IsSet("type") {
-				pType = viper.GetString("type")
+		handlerInfos := scaffold.HandlerInfos()
+		if len(handlerInfos) == 0 {
+			return fmt.Errorf("no project type handlers registered")
+		}
+
+		typeOptions := make([]string, len(handlerInfos))
+		for i, info := range handlerInfos {
+			typeOptions[i] = info.Type
+		}
+
+		defaultType, err := scaffold.DefaultHandlerType()
+		if err != nil {
+			return err
+		}
+		pType := defaultType
+
+		setType := func(value string) error {
+			resolved, err := scaffold.ResolveHandlerType(value)
+			if err != nil {
+				return err
+			}
+			if resolved != "" {
+				pType = resolved
+			}
+			return nil
+		}
+
+		if cmd.Flags().Changed("type") {
+			if err := setType(createType); err != nil {
+				return err
+			}
+		} else if viper.IsSet("type") {
+			if err := setType(viper.GetString("type")); err != nil {
+				return err
+			}
+		} else if createType != "" {
+			if err := setType(createType); err != nil {
+				return err
 			}
 		}
 
@@ -63,14 +97,14 @@ var createCmd = &cobra.Command{
 			defaultOverlays = []string{"onprem-1", "onprem-2", "onprem-3", "cloud-1", "cloud-2", "cloud-3"}
 		}
 
+		var handler scaffold.Handler
+		handlerPrompted := false
+
 		// Interactive Prompting
 		if createInteractive {
 			// Step 0: Resolve defaults correctly
 			if root == "" {
 				root = "manifests"
-			}
-			if pType == "" {
-				pType = "raw"
 			}
 			// If overlays not changed via flags, use defaults (all)
 			var currentOverlays []string
@@ -116,16 +150,8 @@ var createCmd = &cobra.Command{
 					Name: "type",
 					Prompt: &survey.Select{
 						Message: "Project Type:",
-						Options: []string{"raw", "helm"}, // Removed kustomize, renamed helmfile->helm
-						Default: func() string {
-							if pType == "kustomize" {
-								return "raw"
-							}
-							if pType == "helmfile" {
-								return "helm"
-							}
-							return pType
-						}(),
+						Options: typeOptions,
+						Default: pType,
 					},
 				},
 				{
@@ -150,30 +176,40 @@ var createCmd = &cobra.Command{
 			root = answers.Root
 			pType = answers.Type
 			createNamespace = answers.Namespace
-			// Helm specific questions
-			if pType == "helm" || pType == "helmfile" {
-				hAnswers := struct {
-					RepoName string
-					RepoURL  string
-					Chart    string
-					Version  string
-				}{}
+			overlays = append([]string(nil), answers.Overlays...)
 
-				hQs := []*survey.Question{
-					{Name: "repoName", Prompt: &survey.Input{Message: "Chart Repo Name:", Default: createChartRepo}},
-					{Name: "repoURL", Prompt: &survey.Input{Message: "Chart Repo URL:", Default: createChartRepoURL}},
-					{Name: "chart", Prompt: &survey.Input{Message: "Chart Name:", Default: createChartName}},
-					{Name: "version", Prompt: &survey.Input{Message: "Chart Version:", Default: createChartVer}},
-				}
-				if err := survey.Ask(hQs, &hAnswers); err != nil {
-					return err
-				}
-
-				createChartRepo = hAnswers.RepoName
-				createChartRepoURL = hAnswers.RepoURL
-				createChartName = hAnswers.Chart
-				createChartVer = hAnswers.Version
+			resolvedType, err := scaffold.ResolveHandlerType(pType)
+			if err != nil {
+				return err
 			}
+			pType = resolvedType
+
+			handler, err = scaffold.GetHandler(pType)
+			if err != nil {
+				return err
+			}
+
+			tmpOpts := scaffold.Options{
+				Name:          createName,
+				Root:          root,
+				Type:          pType,
+				Namespace:     createNamespace,
+				Overlays:      overlays,
+				ChartRepoName: createChartRepo,
+				ChartRepoURL:  createChartRepoURL,
+				ChartName:     createChartName,
+				ChartVersion:  createChartVer,
+			}
+
+			if err := handler.PromptInteractive(&tmpOpts); err != nil {
+				return err
+			}
+
+			handlerPrompted = true
+			createChartRepo = tmpOpts.ChartRepoName
+			createChartRepoURL = tmpOpts.ChartRepoURL
+			createChartName = tmpOpts.ChartName
+			createChartVer = tmpOpts.ChartVersion
 		} else {
 			// Non-interactive overlay logic
 			if cmd.Flags().Changed("overlays") {
@@ -203,9 +239,41 @@ var createCmd = &cobra.Command{
 			}
 		}
 
+		if handler == nil {
+			var err error
+			handler, err = scaffold.GetHandler(pType)
+			if err != nil {
+				return err
+			}
+		}
+
 		// Required Validations
 		if createName == "" {
 			return fmt.Errorf("--name is required")
+		}
+
+		opts := scaffold.Options{
+			Name:          createName,
+			Root:          root,
+			Type:          pType,
+			Namespace:     createNamespace,
+			Overlays:      overlays,
+			ChartRepoName: createChartRepo,
+			ChartRepoURL:  createChartRepoURL,
+			ChartName:     createChartName,
+			ChartVersion:  createChartVer,
+			Force:         createForce,
+			DryRun:        createDryRun,
+		}
+
+		if createInteractive && !handlerPrompted {
+			if err := handler.PromptInteractive(&opts); err != nil {
+				return err
+			}
+			createChartRepo = opts.ChartRepoName
+			createChartRepoURL = opts.ChartRepoURL
+			createChartName = opts.ChartName
+			createChartVer = opts.ChartVersion
 		}
 
 		// Parse extra labels
@@ -258,22 +326,9 @@ var createCmd = &cobra.Command{
 			}
 		}
 
-		opts := scaffold.Options{
-			Name:          createName,
-			Root:          root,
-			Type:          pType,
-			Namespace:     createNamespace,
-			Overlays:      overlays,
-			ChartRepoName: createChartRepo,
-			ChartRepoURL:  createChartRepoURL,
-			ChartName:     createChartName,
-			ChartVersion:  createChartVer,
-			ExtraLabels:   extraLabels,
-			Labels:        labels,
-			LabelValues:   labelValues,
-			Force:         createForce,
-			DryRun:        createDryRun,
-		}
+		opts.ExtraLabels = extraLabels
+		opts.Labels = labels
+		opts.LabelValues = labelValues
 
 		s := scaffold.New(AppFs)
 		return s.Scaffold(opts)
@@ -285,7 +340,7 @@ func init() {
 
 	createCmd.Flags().StringVar(&createName, "name", "", "Sub-project name (required)")
 	createCmd.Flags().StringVar(&createRoot, "root", "raw/custom/cluster-bootstrap", "Root directory")
-	createCmd.Flags().StringVar(&createType, "type", "raw", "Type: helm, raw")
+	createCmd.Flags().StringVar(&createType, "type", "manifests", "Type: manifests, helm, helm-oci")
 	createCmd.Flags().StringVar(&createNamespace, "namespace", "default", "Target namespace")
 
 	createCmd.Flags().StringVar(&createChartRepo, "chart-repo", "", "Helm chart repo name")
