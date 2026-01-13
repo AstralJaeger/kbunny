@@ -6,6 +6,8 @@ namespace: {{ .Namespace }}
 
 resources:
   - ../../base
+
+components:
   - ../../components/namespace
 
 # Add patches here
