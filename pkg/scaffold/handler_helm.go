@@ -114,7 +114,7 @@ func runHelmScaffold(s *Scaffolder, baseDir string, opts Options, isOCI bool) (m
 	var contentV string
 	if data.ChartName != "" {
 		fmt.Printf("Fetching default values for %s...\n", data.ChartName)
-		vals, err := s.fetchHelmValues(data)
+		vals, err := s.FetchHelmValues(data)
 		if err != nil {
 			return nil, fmt.Errorf("failed to fetch helm values: %w", err)
 		}

@@ -8,7 +8,7 @@ import (
 
 var validateCmd = &cobra.Command{
 	Use:   "validate [path]",
-	Short: "Validate a sub-project structure and compliance",
+	Short: "Validate a deployment structure and compliance",
 	Args:  cobra.MaximumNArgs(1),
 	Long: `Validates:
 - owner slug: ^[a-z0-9][a-z0-9-]{1,30}[a-z0-9]$
@@ -23,7 +23,7 @@ var validateCmd = &cobra.Command{
 		if len(args) > 0 {
 			path = args[0]
 		}
-		fmt.Printf("Validating project at %s\n", path)
+		fmt.Printf("Validating deployment at %s\n", path)
 		return nil
 	},
 }

@@ -16,17 +16,18 @@ import (
 
 var (
 	cfgFile string
+	RootDir string
 	AppFs   = afero.NewOsFs()
 )
 
 // rootCmd represents the base command when called without any subcommands
 var rootCmd = &cobra.Command{
 	Use:   "kbunny",
-	Short: "Scaffold GitOps-friendly Kustomize/Helm/Helmfile sub-projects",
+	Short: "Scaffold GitOps-friendly Kustomize/Helm/Helmfile deployments",
 	Long: `A CLI that scaffolds GitOps-friendly Kustomize/Helm/Helmfile 
-sub-projects to speed up boilerplate creation.
+deployments to speed up boilerplate creation.
 
-Enforces config precedence: CLI flags > project dotfile > global config > interactive prompt.`,
+Enforces config precedence: CLI flags > local dotfile > global config > interactive prompt.`,
 	Run: func(cmd *cobra.Command, args []string) {
 		fmt.Println(pkg.Banner)
 		cmd.Help()
@@ -43,4 +44,5 @@ func Execute() {
 
 func init() {
 	cobra.OnInitialize(config.InitConfig)
+	rootCmd.PersistentFlags().StringVarP(&RootDir, "root", "r", "manifests", "Root directory")
 }

@@ -28,7 +28,7 @@ var bootstrapCmd = &cobra.Command{
 		var err error
 
 		if bsLocal {
-			// Project local config
+			// Local config
 			path, err = filepath.Abs(config.ProjectConfigFile)
 		} else {
 			// Global config
@@ -90,5 +90,5 @@ func init() {
 	bootstrapCmd.Flags().StringVar(&bsOverlaySet, "overlay-set", "all", "Default overlay set")
 	bootstrapCmd.Flags().StringVar(&bsRoot, "default-root", "", "Default root directory")
 	bootstrapCmd.Flags().BoolVar(&bsYes, "yes", false, "Overwrite existing")
-	bootstrapCmd.Flags().BoolVar(&bsLocal, "local", false, "Create project local config (.kbunny)")
+	bootstrapCmd.Flags().BoolVar(&bsLocal, "local", false, "Create local config (.kbunny/config.yaml)")
 }

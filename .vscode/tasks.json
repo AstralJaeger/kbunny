@@ -1,0 +1,15 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "check_helm_diff_help",
+			"type": "shell",
+			"command": "helm",
+			"args": [
+				"diff",
+				"-h"
+			],
+			"group": "none"
+		}
+	]
+}

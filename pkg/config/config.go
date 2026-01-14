@@ -8,10 +8,12 @@ import (
 )
 
 const (
-	GlobalConfigName  = "config.yaml"
-	GlobalConfigDir   = "kbunny"
-	ProjectConfigFile = ".kbunny"
+	GlobalConfigName = "config.yaml"
+	GlobalConfigDir  = "kbunny"
+	ProjectConfigDir = ".kbunny"
 )
+
+var ProjectConfigFile = filepath.Join(ProjectConfigDir, GlobalConfigName)
 
 type LabelDefinition struct {
 	Name         string `mapstructure:"name" yaml:"name"`

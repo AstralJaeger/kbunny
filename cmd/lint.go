@@ -1,35 +1,33 @@
 package cmd
 
 import (
-"fmt"
-"os"
-"os/exec"
-"path/filepath"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 
-"github.com/AlecAivazis/survey/v2"
-"github.com/spf13/cobra"
-"github.com/spf13/viper"
+	"github.com/AlecAivazis/survey/v2"
+	"github.com/spf13/cobra"
+	"github.com/spf13/viper"
 )
 
 var (
-lintRoot        string
-lintProject     string
-lintOverlay     string
-lintInteractive bool
-lintAll         bool
+	lintDeployment string
+	lintOverlay    string
+	lintAll        bool
 )
 
 var lintCmd = &cobra.Command{
-	Use:   "lint [project] [overlay]",
-	Short: "Lint project files using yamllint",
+	Use:   "lint [deployment] [overlay]",
+	Short: "Lint deployment files using yamllint",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		// 1. Resolve Root
-		root := lintRoot
-		if root == "" {
-			if viper.IsSet("defaultRoot") {
+		root := RootDir
+		if cmd.Flags().Changed("root") || rootCmd.PersistentFlags().Changed("root") {
+			root = RootDir
+		} else if viper.IsSet("defaultRoot") {
+			if !rootCmd.PersistentFlags().Changed("root") {
 				root = viper.GetString("defaultRoot")
-			} else {
-				root = "manifests"
 			}
 		}
 
@@ -58,59 +56,42 @@ var lintCmd = &cobra.Command{
 		var targets []string
 
 		if lintAll {
-			projects, err := listSubDirs(root)
+			deployments, err := listSubDirs(root)
 			if err != nil {
-				return fmt.Errorf("failed to list projects in %s: %w", root, err)
+				return fmt.Errorf("failed to list deployments in %s: %w", root, err)
 			}
-			for _, p := range projects {
+			for _, p := range deployments {
 				targets = append(targets, filepath.Join(root, p))
 			}
 		} else {
-			project := lintProject
-			overlay := lintOverlay
+			deployment := lintDeployment
+			// overlay := lintOverlay // Unused
 
 			if len(args) > 0 {
-				project = args[0]
+				deployment = args[0]
 			}
-			if len(args) > 1 {
-				overlay = args[1]
+			// if len(args) > 1 {
+			// 	overlay = args[1]
+			// }
+
+			// Interactive if deployment missing
+			if deployment == "" {
+				deployments, err := listSubDirs(root)
+				if err != nil {
+					return fmt.Errorf("failed to list deployments in %s: %w", root, err)
+				}
+				if len(deployments) == 0 {
+					return fmt.Errorf("no deployments found")
+				}
+				prompt := &survey.Select{Message: "Select Deployment:", Options: deployments}
+				survey.AskOne(prompt, &deployment)
 			}
 
-			// Interactive
-			if lintInteractive {
-				if project == "" {
-					projects, err := listSubDirs(root)
-					if err != nil {
-						return fmt.Errorf("failed to list projects in %s: %w", root, err)
-					}
-					if len(projects) == 0 {
-						return fmt.Errorf("no projects found")
-					}
-					prompt := &survey.Select{Message: "Select Project:", Options: projects}
-					survey.AskOne(prompt, &project)
-				}
-				// Optionally ask for overlay, but standard lint targets the whole project
-				// Keeping it simple: if overlay is provided, we could refine, but linting project is safer/standard
-				if overlay == "" && project != "" {
-					// We can skip asking for overlay if linting the whole project is what we do mostly
-					// But previous impl asked. 
-					overlaysDir := filepath.Join(root, project, "overlays")
-					overlays, err := listSubDirs(overlaysDir)
-					if err == nil && len(overlays) > 0 {
-                         // Check prompt logic... the user said "same behavior in terms of flags/interactive"
-                         // If I just select project, I can lint project. 
-                         // To match previous exact behavior:
-                         prompt := &survey.Select{Message: "Select Overlay:", Options: overlays}
-				         survey.AskOne(prompt, &overlay)
-                    }
-				}
+			if deployment == "" {
+				return fmt.Errorf("deployment must be specified (or use --all)")
 			}
 
-			if project == "" {
-				return fmt.Errorf("project must be specified (or use --all)")
-			}
-			
-			targets = append(targets, filepath.Join(root, project))
+			targets = append(targets, filepath.Join(root, deployment))
 		}
 
 		if len(targets) == 0 {
@@ -143,9 +124,7 @@ var lintCmd = &cobra.Command{
 
 func init() {
 	rootCmd.AddCommand(lintCmd)
-	lintCmd.Flags().StringVar(&lintRoot, "root", "", "Root directory")
-	lintCmd.Flags().StringVar(&lintProject, "project", "", "Project name")
-	lintCmd.Flags().StringVar(&lintOverlay, "overlay", "", "Overlay name")
-	lintCmd.Flags().BoolVarP(&lintInteractive, "interactive", "i", false, "Interactive mode")
-	lintCmd.Flags().BoolVar(&lintAll, "all", false, "Lint all projects in root")
+	lintCmd.Flags().StringVarP(&lintDeployment, "deployment", "d", "", "Deployment name")
+	lintCmd.Flags().StringVarP(&lintOverlay, "overlay", "o", "", "Overlay name")
+	lintCmd.Flags().BoolVarP(&lintAll, "all", "a", false, "Lint all deployments in root")
 }

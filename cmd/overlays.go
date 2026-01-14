@@ -8,7 +8,7 @@ import (
 
 var overlaysAddCmd = &cobra.Command{
 	Use:   "add [overlay1] [overlay2]...",
-	Short: "Add overlays to an existing sub-project",
+	Short: "Add overlays to an existing deployment",
 	Args:  cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		opts := scaffold.Options{

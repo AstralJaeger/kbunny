@@ -171,7 +171,7 @@ func (s *Scaffolder) exists(path string) (bool, error) {
 	return exists, nil
 }
 
-func (s *Scaffolder) fetchHelmValues(opts Options) (string, error) {
+func (s *Scaffolder) FetchHelmValues(opts Options) (string, error) {
 	if s.helm == nil {
 		s.helm = &execHelmRunner{}
 	}
